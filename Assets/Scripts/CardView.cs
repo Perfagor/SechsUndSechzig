@@ -66,7 +66,12 @@ public class CardView : MonoBehaviour
 
     void OnMouseEnter()
     {
-        if ((isPlayable && canBeClicked) || isTrumpCard) isHovered = true;
+        if ((isPlayable && canBeClicked) || isTrumpCard)
+        {
+            if (!isHovered && AudioManager.Instance != null)
+                AudioManager.Instance.PlayCardHover();
+            isHovered = true;
+        }
     }
 
     void OnMouseExit()

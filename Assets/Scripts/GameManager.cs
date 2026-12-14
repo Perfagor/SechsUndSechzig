@@ -222,6 +222,7 @@ public class GameManager : MonoBehaviour
         {
             // Заходил ИГРОК -> проверяем наш марьяж и ждем ответ бота
             marriage = CheckMarriageBonus(pCard, playerHand);
+            if (AudioManager.Instance != null) AudioManager.Instance.PlayCardSlap();
             yield return new WaitForSeconds(0.4f);
 
             eCard = ChooseEnemyResponseCard(pCard);
@@ -237,6 +238,7 @@ public class GameManager : MonoBehaviour
             // Заходил ВРАГ -> его карта уже на столе, мы только что ответили
             eCard = currentEnemyLeadCard;
             ePlayObj = spawnedEnemyLeadObj;
+            if (AudioManager.Instance != null) AudioManager.Instance.PlayCardSlap();
             currentEnemyLeadCard = null;
             spawnedEnemyLeadObj = null;
 
@@ -295,7 +297,7 @@ public class GameManager : MonoBehaviour
     public void OnTrumpCardClicked()
     {
         if (isBusy || isRoundOver || isDeckClosed || deck.Count == 0) return;
-
+        if (AudioManager.Instance != null) AudioManager.Instance.PlayArtifactPick();
         isDeckClosed = true;
         Debug.Log("ВА-БАНК! Колода закрыта. Добор прекращен, награда: 2 трофея!");
         UpdateTableHUD();
@@ -565,7 +567,7 @@ public class GameManager : MonoBehaviour
     {
         activeArtifacts.Add(chosenArtifact);
         choicesRemaining--;
-
+        if (AudioManager.Instance != null) AudioManager.Instance.PlayArtifactPick();
         foreach (var obj in spawnedShopObjects)
         {
             if (obj == null) continue;
