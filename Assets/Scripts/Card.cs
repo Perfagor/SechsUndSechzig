@@ -2,27 +2,30 @@ using System.Collections.Generic;
 using UnityEngine;
 
 public enum Suit { Acorns, Leaves, Hearts, Bells } // Желуди, Листья, Сердца, Бубенцы
-public enum Rank { Jack = 2, Queen = 3, King = 4, Ten = 10, Ace = 11 } // Значение = базовые очки
+public enum Rank { Jack = 2, Queen = 3, King = 4, Ten = 10, Ace = 11 }
 
 [System.Serializable]
 public class Card
 {
     public Suit suit;
     public Rank rank;
-    public int bonusPoints = 0; // Задел под модификаторы в духе Balatro (крапленые карты и т.д.)
+    public int bonusPoints = 0; // Постоянный бонус очков (крап)
 
-    public Card(Suit suit, Rank rank)
+    public Card(Suit suit, Rank rank, int bonus = 0)
     {
         this.suit = suit;
         this.rank = rank;
+        this.bonusPoints = bonus;
     }
 
     public int GetPoints() => (int)rank + bonusPoints;
-
-    // В "Шестидесяти шести" старшинство совпадает с очками (Туз=11 > Десятка=10 > Король=4...)
     public int GetPower() => (int)rank;
 
-    public override string ToString() => $"{rank} of {suit} ({GetPoints()} pts)";
+    public override string ToString()
+    {
+        string bonusStr = (bonusPoints != 0) ? $" +{bonusPoints}" : "";
+        return $"{rank} of {suit}{bonusStr} ({GetPoints()} pts)";
+    }
 }
 
 public class Deck
@@ -40,6 +43,16 @@ public class Deck
             {
                 cards.Add(new Card(s, r));
             }
+        }
+    }
+
+    // Загружаем текущую прокачанную колоду игрока в раздачу
+    public void LoadFromList(List<Card> masterList)
+    {
+        cards.Clear();
+        foreach (Card c in masterList)
+        {
+            cards.Add(c);
         }
     }
 
@@ -62,5 +75,5 @@ public class Deck
         return top;
     }
 
-    public Card PeekBottom() => cards.Count > 0 ? cards[cards.Count - 1] : null;
+    public Card PeekBottom() => cards.Count != 0 ? cards[cards.Count - 1] : null;
 }

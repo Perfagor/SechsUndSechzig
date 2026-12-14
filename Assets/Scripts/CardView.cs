@@ -10,6 +10,7 @@ public class CardView : MonoBehaviour
     private bool isHovered = false;
     private bool isPlayable = true;
     private bool isTrumpCard = false;
+    private bool isModTarget = false;
     private GameManager gameManager;
 
     void Awake()
@@ -22,7 +23,7 @@ public class CardView : MonoBehaviour
 
     private bool canBeClicked = true;
 
-    public void Setup(Card data, Vector3 targetPos, Quaternion targetRot, GameManager manager, bool playable = true, bool isTrump = false, bool faceDown = false, bool canClick = true)
+    public void Setup(Card data, Vector3 targetPos, Quaternion targetRot, GameManager manager, bool playable = true, bool isTrump = false, bool faceDown = false, bool canClick = true, bool isModificationTarget = false)
     {
         cardData = data;
         transform.position = targetPos;
@@ -31,6 +32,7 @@ public class CardView : MonoBehaviour
         isPlayable = playable;
         isTrumpCard = isTrump;
         canBeClicked = canClick;
+        isModTarget = isModificationTarget;
 
         if (visualModel != null)
         {
@@ -48,7 +50,8 @@ public class CardView : MonoBehaviour
         }
         else
         {
-            cardText.text = $"{data.rank}\n{data.suit}\n({data.GetPoints()})";
+            string bonusStr = data.bonusPoints != 0 ? $" +{data.bonusPoints}" : "";
+            cardText.text = $"{data.rank}\n{data.suit}\n({data.GetPoints()}{bonusStr})";
             // Если карту нельзя сыграть по правилам (нет масти), делаем текст полупрозрачным
             cardText.alpha = canBeClicked ? 1.0f : 0.35f;
         }
@@ -57,16 +60,18 @@ public class CardView : MonoBehaviour
 
     void Update()
     {
-        bool canHover = (isPlayable && canBeClicked) || isTrumpCard;
+        bool canHover = (isPlayable && canBeClicked) || isTrumpCard || isModTarget;
         if (!canHover || visualModel == null) return;
 
-        Vector3 targetLocalPos = isHovered ? new Vector3(0f, 0.15f, 0.25f) : Vector3.zero;
+        // При модификации карта поднимается строго вверх по Y, чтобы вынырнуть из-под соседних карт!
+        Vector3 hoverOffset = isModTarget ? new Vector3(0f, 0.35f, 0.1f) : new Vector3(0f, 0.15f, 0.25f);
+        Vector3 targetLocalPos = isHovered ? hoverOffset : Vector3.zero;
         visualModel.localPosition = Vector3.Lerp(visualModel.localPosition, targetLocalPos, Time.deltaTime * 14f);
     }
 
     void OnMouseEnter()
     {
-        if ((isPlayable && canBeClicked) || isTrumpCard)
+        if ((isPlayable && canBeClicked) || isTrumpCard || isModTarget)
         {
             if (!isHovered && AudioManager.Instance != null)
                 AudioManager.Instance.PlayCardHover();
@@ -83,7 +88,9 @@ public class CardView : MonoBehaviour
     {
         if (gameManager == null) return;
 
-        if (isPlayable && canBeClicked)
+        if (isModTarget)
+            gameManager.OnCardSelectedForMod(cardData);
+        else if (isPlayable && canBeClicked)
             gameManager.OnPlayerCardClicked(cardData);
         else if (isTrumpCard)
             gameManager.OnTrumpCardClicked();

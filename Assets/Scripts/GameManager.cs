@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using TMPro;
+using UnityEngine.InputSystem;
 public class GameManager : MonoBehaviour
 {
     [Header("Префабы и точки на столе")]
@@ -16,8 +17,23 @@ public class GameManager : MonoBehaviour
     public TMP_Text tableHudText;
     public GameObject tooltipPanel;
     public TMP_Text tooltipText;
+    public GameObject tokensInventoryPanel;
+    public Transform tokensGridContainer; // Сюда перетащим TokensGrid
+    public GameObject tokenSlotPrefab;    // Сюда перетащим префаб TokenSlotUI
+    private bool isInventoryOpen = false;
+
+    [Header("Модификация колоды (Пересменка)")]
+    public GameObject deckModPanel;       // UI-панель выбора карты из колоды
+    public Transform deckModGridContainer;// Сетка для карт внутри deckModPanel
+    public GameObject deckCardSlotPrefab; // Префаб кнопки/ячейки карты (можно использовать тот же TokenSlotUI)
+    public TMP_Text deckModHeaderText;    // Заголовок окна (что именно делаем с картой)
+
+    private DeckTool activeToolBeingUsed = null;
+
     public TrenchScale playerScale;
     public TrenchScale enemyScale;
+    public List<Card> masterDeck = new List<Card>();
+    private DeckTool pendingTool = null; // Инструмент, ожидающий выбора карты
 
     public Vector3 ownedArtifactsStart = new Vector3(2.1f, 0.15f, -1.0f);
     public int shiftNumber = 1;
@@ -34,6 +50,8 @@ public class GameManager : MonoBehaviour
     private bool isBusy = false;
     private bool isRoundOver = false;
     private int choicesRemaining = 1;
+    private DeckTool activeToolBeingUsed = null;
+    private List<GameObject> spawnedDeckModCards = new List<GameObject>();
     private bool isPlayerTurnToLead = true; // Кто ходит первым в текущей взятке
     private Card currentEnemyLeadCard = null; // Карта, с которой зашел враг (если сейчас его ход)
     private GameObject spawnedEnemyLeadObj = null;
@@ -58,8 +76,81 @@ public class GameManager : MonoBehaviour
         activeArtifacts.Clear();
         shiftNumber = 1;
         targetScore = 66;
+        BuildMasterDeck();
         StartNewRound();
     }
+    private void BuildMasterDeck()
+    {
+        masterDeck.Clear();
+        foreach (Suit s in System.Enum.GetValues(typeof(Suit)))
+        {
+            foreach (Rank r in System.Enum.GetValues(typeof(Rank)))
+            {
+                masterDeck.Add(new Card(s, r));
+            }
+        }
+    }
+    void Update()
+    {
+        if (Keyboard.current != null && Keyboard.current.tabKey.wasPressedThisFrame)
+        {
+            ToggleTokensInventory();
+        }
+    }
+
+    public void ToggleTokensInventory()
+    {
+        if (tokensInventoryPanel == null) return;
+
+        isInventoryOpen = !isInventoryOpen;
+        tokensInventoryPanel.SetActive(isInventoryOpen);
+
+        if (isInventoryOpen)
+        {
+            HideTooltip(); // Скрываем нижнюю подсказку, если она была открыта
+            RefreshTokensInventoryUI();
+        }
+    }
+
+    private void RefreshTokensInventoryUI()
+    {
+        if (tokensGridContainer == null || tokenSlotPrefab == null) return;
+
+        // Очищаем старые ячейки перед обновлением
+        foreach (Transform child in tokensGridContainer)
+        {
+            Destroy(child.gameObject);
+        }
+
+        // Берем полный каталог всех жетонов в игре
+        List<Artifact> allTokens = Artifact.GetAllAvailableArtifacts();
+
+        foreach (Artifact token in allTokens)
+        {
+            GameObject slotObj = Instantiate(tokenSlotPrefab, tokensGridContainer);
+            TMP_Text slotText = slotObj.GetComponentInChildren(typeof(TMP_Text)) as TMP_Text;
+            CanvasGroup canvasGroup = slotObj.GetComponent(typeof(CanvasGroup)) as CanvasGroup;
+
+            // Проверяем, открыт ли этот жетон у игрока в текущем забеге
+            bool isUnlocked = activeArtifacts.Exists(owned => owned.artifactName == token.artifactName);
+
+            if (isUnlocked)
+            {
+                // Открытый жетон: полная яркость, золотое название и описание
+                if (canvasGroup != null) canvasGroup.alpha = 1.0f;
+                if (slotText != null)
+                    slotText.text = $"<size=115%><b><color=#FFD27D>{token.artifactName}</color></b></size>\n\n{token.description}";
+            }
+            else
+            {
+                // Неоткрытый жетон: почти прозрачный (25%), приглушенный текст
+                if (canvasGroup != null) canvasGroup.alpha = 0.25f;
+                if (slotText != null)
+                    slotText.text = $"<size=115%><b><color=#AAAAAA>{token.artifactName}</color></b></size>\n\n<color=#888888>{token.description}</color>";
+            }
+        }
+    }
+
 
     public void StartNewRound()
     {
@@ -74,7 +165,7 @@ public class GameManager : MonoBehaviour
         playerHand.Clear();
         enemyHand.Clear();
 
-        deck.BuildStandardDeck();
+        deck.LoadFromList(masterDeck);
         deck.Shuffle();
 
         for (int i = 0; i < 6; i++)
@@ -149,23 +240,11 @@ public class GameManager : MonoBehaviour
             if (obj != null) Destroy(obj);
         }
         spawnedOwnedArtifacts.Clear();
-
-        for (int i = 0; i != activeArtifacts.Count; i++)
-        {
-            Vector3 artPos = new Vector3(2.35f, 0.12f, -1.35f + i * 0.65f);
-            GameObject artObj = Instantiate(artifactPrefab, artPos, Quaternion.identity);
-            artObj.transform.localScale = new Vector3(0.6f, 0.12f, 0.6f);
-            ArtifactView artView = artObj.GetComponent(typeof(ArtifactView)) as ArtifactView;
-            artView.Setup(activeArtifacts[i], artPos, this, false);
-            spawnedOwnedArtifacts.Add(artObj);
-        }
-        if (playerScale != null) playerScale.ResetScale(targetScore);
-        if (enemyScale != null) enemyScale.ResetScale(targetScore);
     }
 
     public void OnPlayerCardClicked(Card clickedCard)
     {
-        if (isBusy || isRoundOver || !playerHand.Contains(clickedCard)) return;
+        if (isBusy || isRoundOver || isInventoryOpen || !playerHand.Contains(clickedCard)) return;
 
         // Если сейчас заходит враг, проверяем, разрешена ли выбранная карта по правилам
         if (!isPlayerTurnToLead && currentEnemyLeadCard != null)
@@ -296,70 +375,12 @@ public class GameManager : MonoBehaviour
 
     public void OnTrumpCardClicked()
     {
-        if (isBusy || isRoundOver || isDeckClosed || deck.Count == 0) return;
+        if (isBusy || isRoundOver || isInventoryOpen || isDeckClosed || deck.Count == 0) return;
         if (AudioManager.Instance != null) AudioManager.Instance.PlayArtifactPick();
         isDeckClosed = true;
         Debug.Log("ВА-БАНК! Колода закрыта. Добор прекращен, награда: 2 трофея!");
         UpdateTableHUD();
         RenderTable();
-    }
-
-    private IEnumerator PlayTurnRoutine(Card pCard)
-    {
-        isBusy = true;
-
-        playerHand.Remove(pCard);
-        Card eCard = enemyHand[0];
-        enemyHand.RemoveAt(0);
-
-        RenderTable();
-
-        GameObject pPlayObj = Instantiate(cardPrefab, playerPlaySlot, Quaternion.identity);
-        (pPlayObj.GetComponent(typeof(CardView)) as CardView).Setup(pCard, playerPlaySlot, Quaternion.identity, this, false);
-
-        yield return new WaitForSeconds(0.4f);
-
-        GameObject ePlayObj = Instantiate(cardPrefab, enemyPlaySlot, Quaternion.identity);
-        (ePlayObj.GetComponent(typeof(CardView)) as CardView).Setup(eCard, enemyPlaySlot, Quaternion.identity, this, false);
-
-        int marriage = CheckMarriageBonus(pCard, playerHand);
-       bool playerWon = DoesLeadWinTrick(pCard, eCard);
-    
-        if (playerWon)
-        {
-           int gained = CalculatePlayerTrickPoints(pCard, eCard) + marriage;
-           playerScore += gained;
-           Debug.Log($"Вы сыграли: {pCard} | Враг: {eCard} -> ВАША ВЗЯТКА (+{gained}). Счет: {playerScore}/{targetScore}");
-        }
-        else
-        {
-            int gained = pCard.GetPoints() + eCard.GetPoints();
-            enemyScore += gained;
-            Debug.Log($"Вы сыграли: {pCard} | Враг: {eCard} -> ВЗЯТКА ВРАГА (+{gained}). Счет врага: {enemyScore}");
-        }
-        UpdateTableHUD();
-        yield return new WaitForSeconds(1.2f);
-
-        Destroy(pPlayObj);
-        Destroy(ePlayObj);
-
-        if (!isDeckClosed && deck.Count > 0)
-        {
-            if (playerWon)
-            {
-               playerHand.Add(deck.Draw());
-                enemyHand.Add(deck.Draw());
-            }
-           else
-           {
-               enemyHand.Add(deck.Draw());
-               playerHand.Add(deck.Draw());
-           }
-        }
-
-        RenderTable();
-        CheckWinCondition();
-        isBusy = false;
     }
 
     public bool DoesLeadWinTrick(Card leadCard, Card responseCard)
@@ -516,7 +537,7 @@ public class GameManager : MonoBehaviour
         isBusy = true;
         yield return new WaitForSeconds(1.2f);
 
-        deck.BuildStandardDeck();
+        deck.LoadFromList(masterDeck);
         deck.Shuffle();
         isDeckClosed = false;
         isPlayerTurnToLead = true;
@@ -565,9 +586,8 @@ public class GameManager : MonoBehaviour
     }
     public void OnArtifactChosen(Artifact chosenArtifact)
     {
-        activeArtifacts.Add(chosenArtifact);
-        choicesRemaining--;
         if (AudioManager.Instance != null) AudioManager.Instance.PlayArtifactPick();
+
         foreach (var obj in spawnedShopObjects)
         {
             if (obj == null) continue;
@@ -578,6 +598,18 @@ public class GameManager : MonoBehaviour
             }
         }
 
+        if (chosenArtifact is DeckTool tool)
+        {
+            OpenDeckModificationTable(tool);
+            return;
+        }
+
+        activeArtifacts.Add(chosenArtifact);
+        FinishOneShopChoice();
+    }
+    private void FinishOneShopChoice()
+    {
+        choicesRemaining--;
         RenderTable();
         UpdateTableHUD();
 
@@ -591,6 +623,135 @@ public class GameManager : MonoBehaviour
             spawnedShopObjects.Clear();
             AdvanceToNextShift();
         }
+    }
+    public void OpenDeckModificationTable(DeckTool tool)
+    {
+        activeToolBeingUsed = tool;
+
+        // Прячем оставшиеся жетоны пересменки, освобождая центр стола
+        foreach (var obj in spawnedShopObjects)
+        {
+            if (obj != null) obj.SetActive(false);
+        }
+
+        if (tableHudText != null)
+            tableHudText.text = $"<color=#FFD27D>{tool.artifactName.ToUpper()}</color>\n{tool.description} (Выберите карту)";
+
+        foreach (var obj in spawnedDeckModCards)
+        {
+            if (obj != null) Destroy(obj);
+        }
+        spawnedDeckModCards.Clear();
+
+        // Раскладываем постоянную колоду в 2 ряда на столе
+        int totalCards = playerMasterDeck.Count;
+        int cardsPerRow = Mathf.CeilToInt(totalCards / 2f);
+        float maxRowWidth = 3.8f;
+
+        for (int i = 0; i != totalCards; i++)
+        {
+            int row = i / cardsPerRow;
+            int col = i % cardsPerRow;
+            int countInRow = (row == 0) ? cardsPerRow : (totalCards - cardsPerRow);
+
+            float stepX = (countInRow != 1) ? (maxRowWidth / (countInRow - 1)) : 0f;
+            float posX = -(maxRowWidth / 2f) + (col * stepX);
+            float posZ = (row == 0) ? 0.35f : -0.75f;
+            float posY = 0.14f + (col * 0.008f) + (row * 0.004f);
+
+            Vector3 cardPos = new Vector3(posX, posY, posZ);
+            Quaternion cardRot = Quaternion.Euler(0f, 0f, 0f);
+
+            GameObject cardObj = Instantiate(cardPrefab, cardPos, cardRot);
+            CardView view = cardObj.GetComponent(typeof(CardView)) as CardView;
+            view.Setup(playerMasterDeck[i], cardPos, cardRot, this, false, false, false, true, true);
+
+            spawnedDeckModCards.Add(cardObj);
+        }
+    }
+
+    public void OnCardSelectedForMod(Card targetCard)
+    {
+        if (activeToolBeingUsed == null || targetCard == null) return;
+
+        if (AudioManager.Instance != null) AudioManager.Instance.PlayArtifactPick();
+
+        activeToolBeingUsed.ApplyToCard(targetCard, playerMasterDeck);
+
+        foreach (var obj in spawnedDeckModCards)
+        {
+            if (obj != null) Destroy(obj);
+        }
+        spawnedDeckModCards.Clear();
+
+        activeToolBeingUsed = null;
+
+        foreach (var obj in spawnedShopObjects)
+        {
+            if (obj != null) obj.SetActive(true);
+        }
+
+        FinishOneShopChoice();
+    }
+
+
+    public void OpenDeckModificationUI(DeckTool tool)
+    {
+        if (deckModPanel == null || deckModGridContainer == null || deckCardSlotPrefab == null)
+        {
+            Debug.LogWarning("Не привязаны UI-элементы для модификации колоды!");
+            FinishOneShopChoice();
+            return;
+        }
+
+        activeToolBeingUsed = tool;
+        deckModPanel.SetActive(true);
+
+        if (deckModHeaderText != null)
+            deckModHeaderText.text = $"<b><color=#FFD27D>{tool.artifactName.ToUpper()}</color></b>\n<size=75%>{tool.description} (Выберите карту)</size>";
+
+        // Очищаем старые карточки в сетке
+        foreach (Transform child in deckModGridContainer)
+        {
+            Destroy(child.gameObject);
+        }
+
+        // Выводим все карты из постоянной колоды игрока (playerMasterDeck)
+        foreach (Card card in playerMasterDeck)
+        {
+            GameObject slotObj = Instantiate(deckCardSlotPrefab, deckModGridContainer);
+            TMP_Text slotText = slotObj.GetComponentInChildren(typeof(TMP_Text)) as TMP_Text;
+
+            if (slotText != null)
+            {
+                string bonusStr = card.bonusPoints > 0 ? $" <color=#7DFF7D>(+{card.bonusPoints})</color>" : "";
+                slotText.text = $"<b>{card.rank}</b>\n{card.suit}\n[{card.GetPoints()} очк.]{bonusStr}";
+            }
+
+            // Вешаем клик по кнопке (если на префабе есть компонент Button)
+            UnityEngine.UI.Button btn = slotObj.GetComponent(typeof(UnityEngine.UI.Button)) as UnityEngine.UI.Button;
+            if (btn != null)
+            {
+                Card capturedCard = card; // Захватываем конкретную карту для лямбды
+                btn.onClick.AddListener(() => OnCardSelectedForMod(capturedCard));
+            }
+        }
+    }
+
+    private void OnCardSelectedForMod(Card targetCard)
+    {
+        if (activeToolBeingUsed == null || targetCard == null) return;
+
+        if (AudioManager.Instance != null) AudioManager.Instance.PlayArtifactPick();
+
+        // Применяем эффект инструмента к выбранной карте
+        activeToolBeingUsed.ApplyToCard(targetCard, playerMasterDeck);
+
+        activeToolBeingUsed = null;
+        deckModPanel.SetActive(false);
+
+        // Завершаем этот выбор в магазине (если был Ва-банк на 2 трофея — вернемся к выбору второго!)
+        FinishOneShopChoice();
     }
 
     private void AdvanceToNextShift()
@@ -606,6 +767,7 @@ public class GameManager : MonoBehaviour
         activeArtifacts.Clear();
         shiftNumber = 1;
         targetScore = 66;
+        BuildMasterDeck();
         StartNewRound();
     }
     public void UpdateTableHUD()
