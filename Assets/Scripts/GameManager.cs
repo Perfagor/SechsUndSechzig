@@ -7,11 +7,14 @@ public class GameManager : MonoBehaviour
 {
     [Header("Префабы и точки на столе")]
     public GameObject cardPrefab;
+    public Transform tableTransform;
     public Vector3 handStartPosition = new Vector3(0f, 0.15f, -1.2f);
+    public Vector3 enemyHandStartPosition = new Vector3(0f, 0.45f, 1.15f);
+    private List<GameObject> spawnedEnemyHandObjects = new List<GameObject>();
     public float cardSpacing = 0.75f;
-    public Vector3 trumpCardPosition = new Vector3(-2.1f, 0.15f, 0f);
-    public Vector3 playerPlaySlot = new Vector3(-0.45f, 0.2f, 0f);
-    public Vector3 enemyPlaySlot = new Vector3(0.45f, 0.2f, 0f);
+    public Vector3 trumpCardPosition = new Vector3(-2.1f, 0.1005f, 0f);
+    public Vector3 playerPlaySlot = new Vector3(-0.45f, 0.1006f, 0f);
+    public Vector3 enemyPlaySlot = new Vector3(0.45f, 0.1006f, 0f);
 
     public GameObject artifactPrefab;
     public TMP_Text tableHudText;
@@ -22,18 +25,9 @@ public class GameManager : MonoBehaviour
     public GameObject tokenSlotPrefab;    // Сюда перетащим префаб TokenSlotUI
     private bool isInventoryOpen = false;
 
-    [Header("Модификация колоды (Пересменка)")]
-    public GameObject deckModPanel;       // UI-панель выбора карты из колоды
-    public Transform deckModGridContainer;// Сетка для карт внутри deckModPanel
-    public GameObject deckCardSlotPrefab; // Префаб кнопки/ячейки карты (можно использовать тот же TokenSlotUI)
-    public TMP_Text deckModHeaderText;    // Заголовок окна (что именно делаем с картой)
-
-    private DeckTool activeToolBeingUsed = null;
-
     public TrenchScale playerScale;
     public TrenchScale enemyScale;
     public List<Card> masterDeck = new List<Card>();
-    private DeckTool pendingTool = null; // Инструмент, ожидающий выбора карты
 
     public Vector3 ownedArtifactsStart = new Vector3(2.1f, 0.15f, -1.0f);
     public int shiftNumber = 1;
@@ -42,11 +36,13 @@ public class GameManager : MonoBehaviour
     public int targetScore = 66;
     public int playerScore = 0;
     public int enemyScore = 0;
+    public int baseHandSize = 6;
 
     private Deck deck = new Deck();
     private Suit trumpSuit;
     private Card trumpCard;
     private bool isDeckClosed = false;
+    private bool hasRedealOccurred = false;
     private bool isBusy = false;
     private bool isRoundOver = false;
     private int choicesRemaining = 1;
@@ -65,14 +61,37 @@ public class GameManager : MonoBehaviour
 
     private List<GameObject> spawnedHandObjects = new List<GameObject>();
     private GameObject spawnedTrumpObject;
+    public Vector3 deckPilePosition = new Vector3(-2.1f, 0.1014f, 0.0f);
+    private List<GameObject> spawnedDeckPileObjects = new List<GameObject>();
     private List<GameObject> spawnedShopObjects = new List<GameObject>();
     private List<GameObject> spawnedOwnedArtifacts = new List<GameObject>();
+    //невидимый поднос
+    private Transform deckRoot;
+    private Vector3 deckActivePos = Vector3.zero;
+    private Vector3 deckHiddenPos = new Vector3(-3.5f, 0f, 0f);
+    private Vector3 deckMoveVelocity = Vector3.zero;
+    private bool isDeckHidden = false;
 
     void Start()
     {
         QualitySettings.vSyncCount = 0; // Отключаем системный VSync, чтобы сработал точный лимит
         Application.targetFrameRate = 60; // Ограничиваем игру 60 кадрами в секунду (для карточной игры этого более чем достаточно)
+        if (tableTransform != null)
+        {
+            Collider tableCol = tableTransform.GetComponentInChildren<Collider>();
+            // Берем верхнюю грань коллайдера стола (или считаем по Scale, если коллайдер убран)
+            float surfaceY = (tableCol != null)
+                ? tableCol.bounds.max.y
+                : tableTransform.position.y + (tableTransform.localScale.y * 0.5f);
+
+            trumpCardPosition.y = surfaceY + 0.005f;
+            deckPilePosition.y = surfaceY + 0.014f;
+            playerPlaySlot.y = surfaceY + 0.006f;
+            enemyPlaySlot.y = surfaceY + 0.006f; 
+        }
         HideTooltip();
+        deckRoot = new GameObject("DeckRoot").transform;
+        deckRoot.position = deckActivePos;
         activeArtifacts.Clear();
         shiftNumber = 1;
         targetScore = 66;
@@ -95,6 +114,11 @@ public class GameManager : MonoBehaviour
         if (Keyboard.current != null && Keyboard.current.tabKey.wasPressedThisFrame)
         {
             ToggleTokensInventory();
+        }
+        if (deckRoot != null)
+        {
+            Vector3 targetPos = isDeckHidden ? deckHiddenPos : deckActivePos;
+            deckRoot.position = Vector3.SmoothDamp(deckRoot.position, targetPos, ref deckMoveVelocity, 0.45f);
         }
     }
 
@@ -157,31 +181,41 @@ public class GameManager : MonoBehaviour
         playerScore = 0;
         enemyScore = 0;
         isDeckClosed = false;
-        isBusy = false;
+        hasRedealOccurred = false;
+        isBusy = true; // Блокируем клики, пока идет раздача
         isRoundOver = false;
         isPlayerTurnToLead = true;
         currentEnemyLeadCard = null;
         if (spawnedEnemyLeadObj != null) Destroy(spawnedEnemyLeadObj);
+
+        if (playerScale != null)
+        {
+            playerScale.SetHidden(false);
+            playerScale.ResetScale(targetScore);
+        }
+        if (enemyScale != null)
+        {
+            enemyScale.SetHidden(false);
+            enemyScale.ResetScale(targetScore);
+        }
+        isDeckHidden = false;
+
         playerHand.Clear();
         enemyHand.Clear();
 
         deck.LoadFromList(masterDeck);
         deck.Shuffle();
 
-        for (int i = 0; i < 6; i++)
-        {
-            playerHand.Add(deck.Draw());
-            enemyHand.Add(deck.Draw());
-        }
-
         trumpCard = deck.PeekBottom();
         trumpSuit = trumpCard.suit;
 
         Debug.Log($"=== НОВЫЙ РАУНД === Козырь: {trumpSuit}");
+
+        // Отрисовываем пустую руку и полную стопку из 20 карт перед началом раздачи
         RenderTable();
         UpdateTableHUD();
-        if (playerScale != null) playerScale.ResetScale(targetScore);
-        if (enemyScale != null) enemyScale.ResetScale(targetScore);
+
+        StartCoroutine(DealInitialHandRoutine());
     }
     public void RenderTable()
     {
@@ -193,11 +227,17 @@ public class GameManager : MonoBehaviour
 
         if (isRoundOver)
         {
-            if (spawnedTrumpObject != null) Destroy(spawnedTrumpObject);
+            foreach (var obj in spawnedEnemyHandObjects)
+            {
+                if (obj != null) Destroy(obj);
+            }
+            spawnedEnemyHandObjects.Clear();
+
+            if (spawnedEnemyLeadObj != null) Destroy(spawnedEnemyLeadObj);
+            currentEnemyLeadCard = null;
             return;
         }
-
-        // Вычисляем, какими картами игрок имеет право походить прямо сейчас
+        // 1. Отрисовываем веер руки игрока
         List<Card> allowedPlayerCards = (!isPlayerTurnToLead && currentEnemyLeadCard != null)
             ? GetValidResponses(playerHand, currentEnemyLeadCard)
             : new List<Card>(playerHand);
@@ -208,13 +248,14 @@ public class GameManager : MonoBehaviour
 
         for (int i = 0; i != count; i++)
         {
-            float t = (count == 1) ? 0f : ((float)i / (count - 1)) - 0.5f;
+            int slotsCount = isBusy ? baseHandSize : Mathf.Max(count, 1);
+            float t = (slotsCount == 1) ? 0f : ((float)i / (slotsCount - 1)) - 0.5f;
             float posX = handStartPosition.x + t * fanWidth;
             float posZ = handStartPosition.z - (t * t) * 0.45f;
             float posY = handStartPosition.y + (i * 0.005f);
 
             float angleY = t * fanAngle;
-            Quaternion rot = Quaternion.Euler(-15f, angleY, 0f);
+            Quaternion rot = Quaternion.Euler(-65f, angleY, 0f);
             Vector3 pos = new Vector3(posX, posY, posZ);
 
             bool canClick = allowedPlayerCards.Contains(playerHand[i]);
@@ -224,23 +265,133 @@ public class GameManager : MonoBehaviour
             view.Setup(playerHand[i], pos, rot, this, true, false, false, canClick);
             spawnedHandObjects.Add(cardObj);
         }
-
+        RenderEnemyHandOnly();
+        // 2. Очищаем старую колоду и козырь перед перерисовкой
         if (spawnedTrumpObject != null) Destroy(spawnedTrumpObject);
-        bool hasCardsInDeck = deck.Count != 0;
-        if (hasCardsInDeck && trumpCard != null)
-        {
-            Quaternion trumpRot = Quaternion.Euler(0f, 90f, 0f);
-            spawnedTrumpObject = Instantiate(cardPrefab, trumpCardPosition, trumpRot);
-            CardView trumpView = spawnedTrumpObject.GetComponent(typeof(CardView)) as CardView;
-            trumpView.Setup(trumpCard, trumpCardPosition, trumpRot, this, false, !isDeckClosed, isDeckClosed);
-        }
-
-        foreach (var obj in spawnedOwnedArtifacts)
+        foreach (var obj in spawnedDeckPileObjects)
         {
             if (obj != null) Destroy(obj);
         }
-        spawnedOwnedArtifacts.Clear();
+        spawnedDeckPileObjects.Clear();
+
+        // 3. Создаем заново козырь и стопку карт поверх него
+        if (deck.Count != 0 && trumpCard != null)
+        {
+            Quaternion trumpRot = Quaternion.Euler(0f, 90f, 0f);
+            spawnedTrumpObject = Instantiate(cardPrefab, deckRoot);
+            CardView trumpView = spawnedTrumpObject.GetComponent(typeof(CardView)) as CardView;
+            bool canCloseDeck = !isDeckClosed && !hasRedealOccurred;
+            trumpView.Setup(trumpCard, trumpCardPosition, trumpRot, this, false, canCloseDeck, isDeckClosed);
+            spawnedTrumpObject.transform.localPosition = trumpCardPosition;
+            int cardsAboveTrump = Mathf.Max(0, deck.Count - 1);
+            for (int i = 0; i != cardsAboveTrump; i++)
+            {
+                Vector3 pilePos = deckPilePosition + new Vector3(0f, i * 0.002f, 0f);
+                float slightAngle = ((i % 3) - 1) * 1.5f;
+                Quaternion pileRot = Quaternion.Euler(0f, slightAngle, 0f);
+
+                GameObject pileCardObj = Instantiate(cardPrefab, deckRoot);
+                CardView pileView = pileCardObj.GetComponent(typeof(CardView)) as CardView;
+                pileView.Setup(trumpCard, pilePos, pileRot, this, false, false, true, false);
+                pileCardObj.transform.localPosition = pilePos;
+
+                // Переводим карту стопки и все её детали в слой Ignore Raycast (слой 2),
+                // чтобы клик мыши проходил сквозь всю колоду прямо на козырь под ней!
+                foreach (Transform t in pileCardObj.GetComponentsInChildren(typeof(Transform), true))
+                {
+                    t.gameObject.layer = 2; // 2 = встроенный слой Ignore Raycast в Unity
+                }
+
+                spawnedDeckPileObjects.Add(pileCardObj);
+            }
+
+        }
     }
+    public void RenderPlayerHandOnly()
+    {
+        foreach (var obj in spawnedHandObjects)
+        {
+            if (obj != null) Destroy(obj);
+        }
+        spawnedHandObjects.Clear();
+
+        List<Card> allowedPlayerCards = (!isPlayerTurnToLead && currentEnemyLeadCard != null)
+            ? GetValidResponses(playerHand, currentEnemyLeadCard)
+            : new List<Card>(playerHand);
+
+        int count = playerHand.Count;
+        float fanAngle = 28f;
+        float fanWidth = 2.6f;
+
+        for (int i = 0; i != count; i++)
+        {
+            int slotsCount = isBusy ? 6 : Mathf.Max(count, 1);
+            float t = (slotsCount == 1) ? 0f : ((float)i / (slotsCount - 1)) - 0.5f;
+            float posX = handStartPosition.x + t * fanWidth;
+            float posZ = handStartPosition.z - (t * t) * 0.45f;
+            float posY = handStartPosition.y + (i * 0.005f);
+
+            float angleY = t * fanAngle;
+            Quaternion rot = Quaternion.Euler(-65f, angleY, 0f);
+            Vector3 pos = new Vector3(posX, posY, posZ);
+
+            bool canClick = allowedPlayerCards.Contains(playerHand[i]);
+
+            GameObject cardObj = Instantiate(cardPrefab, pos, rot);
+            CardView view = cardObj.GetComponent(typeof(CardView)) as CardView;
+            view.Setup(playerHand[i], pos, rot, this, true, false, false, canClick);
+            spawnedHandObjects.Add(cardObj);
+        }
+    }
+    public void RenderEnemyHandOnly()
+    {
+        foreach (var obj in spawnedEnemyHandObjects)
+            if (obj != null) Destroy(obj);
+        spawnedEnemyHandObjects.Clear();
+
+        int count = enemyHand.Count;
+        for (int i = 0; i != count; i++)
+        {
+            int slotsCount = isBusy ? baseHandSize : Mathf.Max(count, 1);
+            float t = (slotsCount == 1) ? 0f : ((float)i / (slotsCount - 1)) - 0.5f;
+            Vector3 pos = new Vector3(enemyHandStartPosition.x - t * 2.1f, enemyHandStartPosition.y + i * 0.005f, enemyHandStartPosition.z + (t * t) * 0.35f);
+            Quaternion rot = Quaternion.Euler(65f, t * 24f, 180f);
+            GameObject cardObj = Instantiate(cardPrefab, pos, rot);
+            (cardObj.GetComponent(typeof(CardView)) as CardView).Setup(enemyHand[i], pos, rot, this, false, false, true, false);
+            spawnedEnemyHandObjects.Add(cardObj);
+        }
+    }
+
+    private IEnumerator DealInitialHandRoutine()
+    {
+        // Даем весам и колоде 0.4 сек выехать на стол из темноты
+        yield return new WaitForSeconds(0.4f);
+
+        for (int i = 0; i != baseHandSize; i++)
+        {
+            // 1. Карта летит ИГРОКУ
+            if (deck.Count != 0)
+            {
+                playerHand.Add(deck.Draw());
+                RemoveTopVisualDeckCard();
+                yield return StartCoroutine(AnimateDrawFromDeck(true));
+                // Обновляем только руку игрока, чтобы карты появлялись в веере по одной
+                RenderPlayerHandOnly();
+            }
+
+            // 2. Карта летит ВРАГУ
+            if (deck.Count != 0)
+            {
+                enemyHand.Add(deck.Draw());
+                RemoveTopVisualDeckCard();
+                yield return StartCoroutine(AnimateDrawFromDeck(false));
+                RenderEnemyHandOnly(); // <-- Карта сразу появляется в веере противника
+            }
+        }
+
+        isBusy = false; // Раздача окончена, можно ходить!
+    }
+
 
     public void OnPlayerCardClicked(Card clickedCard)
     {
@@ -264,6 +415,7 @@ public class GameManager : MonoBehaviour
 
         currentEnemyLeadCard = ChooseEnemyLeadCard();
         enemyHand.Remove(currentEnemyLeadCard);
+        RenderEnemyHandOnly(); // <-- Убираем сыгранную карту из веера врага
 
         // Проверяем марьяж у бота!
         int enemyMarriage = CheckMarriageBonus(currentEnemyLeadCard, enemyHand);
@@ -306,7 +458,7 @@ public class GameManager : MonoBehaviour
 
             eCard = ChooseEnemyResponseCard(pCard);
             enemyHand.Remove(eCard);
-
+            RenderEnemyHandOnly();
             ePlayObj = Instantiate(cardPrefab, enemyPlaySlot, Quaternion.identity);
             (ePlayObj.GetComponent(typeof(CardView)) as CardView).Setup(eCard, enemyPlaySlot, Quaternion.identity, this, false);
 
@@ -352,14 +504,25 @@ public class GameManager : MonoBehaviour
             if (playerWon)
             {
                 playerHand.Add(deck.Draw());
+                RemoveTopVisualDeckCard();
+                yield return StartCoroutine(AnimateDrawFromDeck(true));
+
                 enemyHand.Add(deck.Draw());
+                RemoveTopVisualDeckCard();
+                yield return StartCoroutine(AnimateDrawFromDeck(false));
             }
             else
             {
                 enemyHand.Add(deck.Draw());
+                RemoveTopVisualDeckCard();
+                yield return StartCoroutine(AnimateDrawFromDeck(false));
+
                 playerHand.Add(deck.Draw());
+                RemoveTopVisualDeckCard();
+                yield return StartCoroutine(AnimateDrawFromDeck(true));
             }
         }
+
 
         CheckWinCondition();
         RenderTable();
@@ -371,11 +534,53 @@ public class GameManager : MonoBehaviour
             StartCoroutine(EnemyLeadTurnRoutine());
         }
     }
+    private IEnumerator AnimateDrawFromDeck(bool toPlayer)
+    {
+        if (cardPrefab == null) yield break;
 
+        Vector3 startPos = deckPilePosition + new Vector3(0f, Mathf.Max(0, deck.Count - 1) * 0.022f, 0f);
+        Vector3 endPos = toPlayer ? handStartPosition : new Vector3(0f, 0.3f, 2.2f); // Летит в руку игрока или за край стола к врагу
+
+        GameObject flyingCard = Instantiate(cardPrefab, startPos, Quaternion.identity);
+        CardView view = flyingCard.GetComponent(typeof(CardView)) as CardView;
+        view.Setup(trumpCard, startPos, Quaternion.identity, this, false, false, true, false);
+
+        if (AudioManager.Instance != null) AudioManager.Instance.PlayCardHover();
+
+        float elapsed = 0f;
+        float duration = 0.18f;
+        while (elapsed != duration && flyingCard != null)
+        {
+            elapsed = Mathf.Min(elapsed + Time.deltaTime, duration);
+            float t = elapsed / duration;
+            // Легкая дуга вверх при перелете
+            Vector3 pos = Vector3.Lerp(startPos, endPos, t) + Vector3.up * Mathf.Sin(t * Mathf.PI) * 0.25f;
+            flyingCard.transform.position = pos;
+            yield return null;
+        }
+
+        if (flyingCard != null) Destroy(flyingCard);
+    }
+    private void RemoveTopVisualDeckCard()
+    {
+        if (spawnedDeckPileObjects.Count != 0)
+        {
+            int lastIndex = spawnedDeckPileObjects.Count - 1;
+            GameObject topCard = spawnedDeckPileObjects[lastIndex];
+            spawnedDeckPileObjects.RemoveAt(lastIndex);
+            if (topCard != null) Destroy(topCard);
+        }
+        else if (spawnedTrumpObject != null)
+        {
+            // Если стопка сверху пуста, забирается сам нижний козырь
+            Destroy(spawnedTrumpObject);
+            spawnedTrumpObject = null;
+        }
+    }
 
     public void OnTrumpCardClicked()
     {
-        if (isBusy || isRoundOver || isInventoryOpen || isDeckClosed || deck.Count == 0) return;
+        if (isBusy || isRoundOver || isInventoryOpen || isDeckClosed || hasRedealOccurred || deck.Count == 0) return;
         if (AudioManager.Instance != null) AudioManager.Instance.PlayArtifactPick();
         isDeckClosed = true;
         Debug.Log("ВА-БАНК! Колода закрыта. Добор прекращен, награда: 2 трофея!");
@@ -505,6 +710,7 @@ public class GameManager : MonoBehaviour
         if (playerScore >= targetScore)
         {
             isRoundOver = true;
+            RenderTable();
             UpdateTableHUD();
             Debug.Log($"ПОБЕДА В СМЕНЕ {shiftNumber}! Выберите трофеи на столе.");
             ShowShiftChangeChoices();
@@ -512,6 +718,7 @@ public class GameManager : MonoBehaviour
         else if (enemyScore >= targetScore)
         {
             isRoundOver = true;
+            RenderTable();
             UpdateTableHUD();
             Debug.Log("ПОРАЖЕНИЕ! Враг набрал нужную сумму первым.");
             StartCoroutine(RestartRunAfterDelay());
@@ -520,6 +727,7 @@ public class GameManager : MonoBehaviour
         {
             // Игрок пошел ва-банк, карты на руках кончились, а очков не хватило -> мгновенный проигрыш!
             isRoundOver = true;
+            RenderTable();
             UpdateTableHUD();
             Debug.Log("ПРОВАЛ ВА-БАНКА! Карты кончились, а цель не достигнута.");
             StartCoroutine(RestartRunAfterDelay());
@@ -537,30 +745,36 @@ public class GameManager : MonoBehaviour
         isBusy = true;
         yield return new WaitForSeconds(1.2f);
 
+        playerHand.Clear();
+        enemyHand.Clear();
+
         deck.LoadFromList(masterDeck);
         deck.Shuffle();
+
         isDeckClosed = false;
-        isPlayerTurnToLead = true;
+        hasRedealOccurred = true;
         currentEnemyLeadCard = null;
         if (spawnedEnemyLeadObj != null) Destroy(spawnedEnemyLeadObj);
-        for (int i = 0; i != 6; i++)
-        {
-            playerHand.Add(deck.Draw());
-            enemyHand.Add(deck.Draw());
-        }
 
         trumpCard = deck.PeekBottom();
         trumpSuit = trumpCard.suit;
 
-        UpdateTableHUD();
         RenderTable();
-        isBusy = false;
+        UpdateTableHUD();
+        yield return StartCoroutine(DealInitialHandRoutine());
+
+        if (!isRoundOver && !isPlayerTurnToLead && enemyHand.Count != 0)
+        {
+            StartCoroutine(EnemyLeadTurnRoutine());
+        }
     }
     private void ShowShiftChangeChoices()
     {
+        if (playerScale != null) playerScale.SetHidden(true);
+        if (enemyScale != null) enemyScale.SetHidden(true);
+        isDeckHidden = true;
         choicesRemaining = isDeckClosed ? 2 : 1;
         UpdateTableHUD();
-
         List<Artifact> pool = Artifact.GetAllAvailableArtifacts();
         pool.RemoveAll(a => activeArtifacts.Exists(owned => owned.artifactName == a.artifactName));
 
@@ -644,7 +858,7 @@ public class GameManager : MonoBehaviour
         spawnedDeckModCards.Clear();
 
         // Раскладываем постоянную колоду в 2 ряда на столе
-        int totalCards = playerMasterDeck.Count;
+        int totalCards = masterDeck.Count;
         int cardsPerRow = Mathf.CeilToInt(totalCards / 2f);
         float maxRowWidth = 3.8f;
 
@@ -664,7 +878,7 @@ public class GameManager : MonoBehaviour
 
             GameObject cardObj = Instantiate(cardPrefab, cardPos, cardRot);
             CardView view = cardObj.GetComponent(typeof(CardView)) as CardView;
-            view.Setup(playerMasterDeck[i], cardPos, cardRot, this, false, false, false, true, true);
+            view.Setup(masterDeck[i], cardPos, cardRot, this, false, false, false, true, true);
 
             spawnedDeckModCards.Add(cardObj);
         }
@@ -676,7 +890,7 @@ public class GameManager : MonoBehaviour
 
         if (AudioManager.Instance != null) AudioManager.Instance.PlayArtifactPick();
 
-        activeToolBeingUsed.ApplyToCard(targetCard, playerMasterDeck);
+        activeToolBeingUsed.ApplyToCard(targetCard, masterDeck);
 
         foreach (var obj in spawnedDeckModCards)
         {
@@ -691,66 +905,6 @@ public class GameManager : MonoBehaviour
             if (obj != null) obj.SetActive(true);
         }
 
-        FinishOneShopChoice();
-    }
-
-
-    public void OpenDeckModificationUI(DeckTool tool)
-    {
-        if (deckModPanel == null || deckModGridContainer == null || deckCardSlotPrefab == null)
-        {
-            Debug.LogWarning("Не привязаны UI-элементы для модификации колоды!");
-            FinishOneShopChoice();
-            return;
-        }
-
-        activeToolBeingUsed = tool;
-        deckModPanel.SetActive(true);
-
-        if (deckModHeaderText != null)
-            deckModHeaderText.text = $"<b><color=#FFD27D>{tool.artifactName.ToUpper()}</color></b>\n<size=75%>{tool.description} (Выберите карту)</size>";
-
-        // Очищаем старые карточки в сетке
-        foreach (Transform child in deckModGridContainer)
-        {
-            Destroy(child.gameObject);
-        }
-
-        // Выводим все карты из постоянной колоды игрока (playerMasterDeck)
-        foreach (Card card in playerMasterDeck)
-        {
-            GameObject slotObj = Instantiate(deckCardSlotPrefab, deckModGridContainer);
-            TMP_Text slotText = slotObj.GetComponentInChildren(typeof(TMP_Text)) as TMP_Text;
-
-            if (slotText != null)
-            {
-                string bonusStr = card.bonusPoints > 0 ? $" <color=#7DFF7D>(+{card.bonusPoints})</color>" : "";
-                slotText.text = $"<b>{card.rank}</b>\n{card.suit}\n[{card.GetPoints()} очк.]{bonusStr}";
-            }
-
-            // Вешаем клик по кнопке (если на префабе есть компонент Button)
-            UnityEngine.UI.Button btn = slotObj.GetComponent(typeof(UnityEngine.UI.Button)) as UnityEngine.UI.Button;
-            if (btn != null)
-            {
-                Card capturedCard = card; // Захватываем конкретную карту для лямбды
-                btn.onClick.AddListener(() => OnCardSelectedForMod(capturedCard));
-            }
-        }
-    }
-
-    private void OnCardSelectedForMod(Card targetCard)
-    {
-        if (activeToolBeingUsed == null || targetCard == null) return;
-
-        if (AudioManager.Instance != null) AudioManager.Instance.PlayArtifactPick();
-
-        // Применяем эффект инструмента к выбранной карте
-        activeToolBeingUsed.ApplyToCard(targetCard, playerMasterDeck);
-
-        activeToolBeingUsed = null;
-        deckModPanel.SetActive(false);
-
-        // Завершаем этот выбор в магазине (если был Ва-банк на 2 трофея — вернемся к выбору второго!)
         FinishOneShopChoice();
     }
 

@@ -22,6 +22,11 @@ public class TrenchScale : MonoBehaviour
     private int targetPoints = 66;
     private float visualRatio = 0f;
     private float bulbTimer = 0f;
+    private Vector3 activePosition;
+    private Vector3 hiddenPosition;
+    private bool isHidden = false;
+    private float visibilityMultiplier = 1f;
+    private Vector3 moveVelocity = Vector3.zero;
 
     private List<GameObject> spawnedItems = new List<GameObject>();
 
@@ -33,7 +38,8 @@ public class TrenchScale : MonoBehaviour
     {
         if (scorePan != null) baseScorePanY = scorePan.localPosition.y;
         if (targetPan != null) baseTargetPanY = targetPan.localPosition.y;
-
+        activePosition = transform.position;
+        hiddenPosition = activePosition + new Vector3(-3.5f, 0f, 0f);
         if (bulbRenderer != null)
         {
             bulbMaterial = bulbRenderer.material;
@@ -44,10 +50,30 @@ public class TrenchScale : MonoBehaviour
 
     void Update()
     {
-        float targetRatio = (targetPoints != 0) ? Mathf.Clamp01((float)currentPoints / targetPoints) : 0f;
+        // Разрешаем прогрессу расти до 1.5 (150%), где 1.0 — ровное равновесие
+        float targetRatio = (targetPoints != 0) ? Mathf.Clamp((float)currentPoints / targetPoints, 0f, 1.5f) : 0f;
 
         // Плавно тянем визуальный прогресс к реальному счету
         visualRatio = Mathf.Lerp(visualRatio, targetRatio, Time.deltaTime * 7f);
+
+        // Находим среднюю высоту между чашами (точка равновесия при ratio = 1.0)
+        float equilibriumY = (baseScorePanY + baseTargetPanY) * 0.5f;
+
+        // 1. Чаша для очков: при 1.0 стоит на equilibriumY, при оверкилле (1.5) опускается ниже
+        if (scorePan != null)
+        {
+            Vector3 sPos = scorePan.localPosition;
+            sPos.y = Mathf.LerpUnclamped(baseScorePanY, equilibriumY, visualRatio);
+            scorePan.localPosition = sPos;
+        }
+
+        // 2. Чаша с гирей: при 1.0 стоит на equilibriumY, при оверкилле (1.5) уходит выше равновесия
+        if (targetPan != null)
+        {
+            Vector3 tPos = targetPan.localPosition;
+            tPos.y = Mathf.LerpUnclamped(baseTargetPanY, equilibriumY, visualRatio);
+            targetPan.localPosition = tPos;
+        }
 
         // 1. Плавное движение чаш (используем visualRatio)
         if (scorePan != null)
@@ -73,25 +99,34 @@ public class TrenchScale : MonoBehaviour
 
         // 3. Лампочка проверяет ПОЛОЖЕНИЕ СТРЕЛКИ (visualRatio), а не мгновенный счет!
         UpdateWarningBulb(visualRatio);
+        Vector3 targetWorldPos = isHidden ? hiddenPosition : activePosition;
+        // Плавно гасим лампу, если весы уезжают во тьму, и возвращаем яркость при выезде на стол
+        float targetVisibility = isHidden ? 0f : 1f;
+        visibilityMultiplier = Mathf.MoveTowards(visibilityMultiplier, targetVisibility, Time.deltaTime * 2.5f);
+        // 0.45f — время плавного скольжения в секундах (можно поставить 0.6f для еще более тяжелого движения)
+        transform.position = Vector3.SmoothDamp(transform.position, targetWorldPos, ref moveVelocity, 0.45f);
     }
 
     private void UpdateWarningBulb(float ratio)
     {
         if (bulbMaterial == null) return;
 
-        // Ровный красный свет загорается ТОЛЬКО когда очки реально достигли цели
-        // И стрелка визуально уже дошла до финиша (0.985f), даже если цель 1000+
+        // Плавно меняем коэффициент видимости: 0.0 если весы спрятаны, 1.0 если на столе
+        float targetVis = isHidden ? 0f : 1f;
+        visibilityMultiplier = Mathf.Lerp(visibilityMultiplier, targetVis, Time.deltaTime * 5f);
+
+        float pulse = 0f;
         bool hasReachedTarget = (currentPoints >= targetPoints) && (targetPoints != 0);
+
         if (hasReachedTarget && Mathf.Max(ratio, 0.985f) == ratio)
         {
+            // Победа — лампочка горит ровным красным
             bulbTimer = 0f;
-            SetBulbState(Color.red, 2.0f, 0.5f);
-            return;
+            pulse = 1f;
         }
-
-        // В зоне тревоги (от 70% вплоть до 99.9%) лампочка продолжает ускоренно мигать
-        if (Mathf.Max(ratio, 0.70f) == ratio)
+        else if (Mathf.Max(ratio, 0.70f) == ratio)
         {
+            // Зона тревоги (от 70%) — красная лампочка разгорается и полностью потухает
             float dangerProgress = Mathf.InverseLerp(0.70f, 1.0f, ratio);
             float speedMultiplier = Mathf.Lerp(1.0f, 4.5f, dangerProgress);
             bulbTimer += Time.deltaTime * speedMultiplier;
@@ -99,9 +134,7 @@ public class TrenchScale : MonoBehaviour
             float fadeTime = 0.3f;
             float holdTime = 1.0f;
             float totalCycle = (fadeTime + holdTime) * 2f;
-
             float t = Mathf.Repeat(bulbTimer, totalCycle);
-            float pulse = 0f;
 
             if (Mathf.Max(t, fadeTime) != t)
                 pulse = Mathf.InverseLerp(0f, fadeTime, t);
@@ -111,30 +144,40 @@ public class TrenchScale : MonoBehaviour
                 pulse = 1f - Mathf.InverseLerp(fadeTime + holdTime, fadeTime * 2f + holdTime, t);
             else
                 pulse = 0f;
-
-            Color smoothColor = Color.Lerp(Color.white, Color.red, pulse);
-            float emission = Mathf.Lerp(0.8f, 1.8f, pulse);
-            float lightInt = Mathf.Lerp(0.3f, 0.45f, pulse);
-
-            SetBulbState(smoothColor, emission, lightInt);
         }
         else
         {
+            // Спокойное состояние — лампочка потушена
             bulbTimer = 0f;
-            SetBulbState(Color.white, 0.8f, 0.3f);
+            pulse = 0f;
         }
+
+        // Умножаем итоговую яркость на visibilityMultiplier, чтобы лампочка затухала при отъезде во тьму
+        float finalStrength = pulse * visibilityMultiplier;
+        SetBulbState(Color.red, finalStrength * 2.0f, finalStrength * 0.45f);
     }
+
 
 
 
     private void SetBulbState(Color color, float emissionIntensity, float lightIntensity)
     {
-        // 1. Меняем цвет самой сферы (материала)
-        bulbMaterial.color = color;
-        bulbMaterial.EnableKeyword("_EMISSION");
-        bulbMaterial.SetColor("_EmissionColor", color * emissionIntensity);
+        // Если интенсивность близка к 0 — делаем стекло лампочки тёмным (потушенным)
+        float glowFactor = Mathf.Clamp01(emissionIntensity / 2.0f);
+        Color glassColor = Color.Lerp(new Color(0.08f, 0.08f, 0.08f), color, glowFactor);
 
-        // 2. Меняем цвет и яркость реального света вокруг лампочки
+        bulbMaterial.color = glassColor;
+
+        if (emissionIntensity > 0.01f)
+        {
+            bulbMaterial.EnableKeyword("_EMISSION");
+            bulbMaterial.SetColor("_EmissionColor", color * emissionIntensity);
+        }
+        else
+        {
+            bulbMaterial.SetColor("_EmissionColor", Color.black);
+        }
+
         if (bulbLight != null)
         {
             bulbLight.color = color;
@@ -225,6 +268,11 @@ public class TrenchScale : MonoBehaviour
             if (itemTr != null) itemTr.localPosition = toPos;
         }
     }
+    public void SetHidden(bool hide)
+    {
+        isHidden = hide;
+    }
+    
 }
 
 
