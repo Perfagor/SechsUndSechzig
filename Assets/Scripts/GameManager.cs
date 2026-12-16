@@ -15,6 +15,8 @@ public class GameManager : MonoBehaviour
     public Vector3 trumpCardPosition = new Vector3(-2.1f, 0.1005f, 0f);
     public Vector3 playerPlaySlot = new Vector3(-0.45f, 0.1006f, 0f);
     public Vector3 enemyPlaySlot = new Vector3(0.45f, 0.1006f, 0f);
+    [Header("Атлас карт (25 спрайтов)")]
+    public Sprite[] cardAtlasSprites;
 
     public GameObject artifactPrefab;
     public TMP_Text tableHudText;

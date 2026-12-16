@@ -3,6 +3,7 @@ using UnityEngine;
 
 public class TrenchScale : MonoBehaviour
 {
+
     [Header("Чаши весов")]
     public Transform scorePan;
     public Transform targetPan;

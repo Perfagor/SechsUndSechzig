@@ -2976,6 +2976,32 @@ MonoBehaviour:
   trumpCardPosition: {x: -1.25, y: 0.15, z: 0}
   playerPlaySlot: {x: -0.45, y: 0.2, z: 0}
   enemyPlaySlot: {x: 0.45, y: 0.2, z: 0}
+  cardAtlasSprites:
+  - {fileID: -7846269384005844140, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: 975560519, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: 107683334, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: 1145936805, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: -1367841321, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: 993791438, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: -2090505234, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: 1138703041, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: -2107867843, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: -1306348076, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: 1606828826, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: 1534848437, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: -1787174168, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: 1009475277, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: -588727964, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: -2048611126, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: 1967064790, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: -1333508437, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: -1816110470, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: 705014292, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: -1645445420, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: 1403944065, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: 2145877688, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: 1665343565, guid: 3429127814eae244593ef099180d7e3b, type: 3}
+  - {fileID: 1717258947, guid: 3429127814eae244593ef099180d7e3b, type: 3}
   artifactPrefab: {fileID: 1971086529634347676, guid: 2a51b7df6b65940418036acb20bbaa85, type: 3}
   tableHudText: {fileID: 946825863}
   tooltipPanel: {fileID: 1008480181}

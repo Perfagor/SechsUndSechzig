@@ -12,6 +12,7 @@ public class CardView : MonoBehaviour
     private bool isTrumpCard = false;
     private bool isModTarget = false;
     private GameManager gameManager;
+    public SpriteRenderer frontSpriteRenderer;
 
     void Awake()
     {
@@ -34,6 +35,30 @@ public class CardView : MonoBehaviour
         canBeClicked = canClick;
         isModTarget = isModificationTarget;
 
+        if (frontSpriteRenderer != null && manager != null && manager.cardAtlasSprites != null && manager.cardAtlasSprites.Length >= 20)
+        {
+            int suitRow = 0;
+            switch (data.suit)
+            {
+                case Suit.Acorns: suitRow = 0; break;
+                case Suit.Bells: suitRow = 1; break;
+                case Suit.Leaves: suitRow = 2; break;
+                case Suit.Hearts: suitRow = 3; break;
+            }
+
+            int rankCol = 0;
+            switch (data.rank)
+            {
+                case Rank.Ace: rankCol = 0; break;
+                case Rank.Ten: rankCol = 1; break;
+                case Rank.King: rankCol = 2; break;
+                case Rank.Queen: rankCol = 3; break;
+                case Rank.Jack: rankCol = 4; break;
+            }
+
+            int spriteIndex = (suitRow * 5) + rankCol;
+            frontSpriteRenderer.sprite = manager.cardAtlasSprites[spriteIndex];
+        }
         if (visualModel != null)
         {
             visualModel.localPosition = Vector3.zero;
