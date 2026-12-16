@@ -12,6 +12,7 @@ public class GameManager : MonoBehaviour
     public Vector3 enemyHandStartPosition = new Vector3(0f, 0.45f, 1.15f);
     private List<GameObject> spawnedEnemyHandObjects = new List<GameObject>();
     public float cardSpacing = 0.75f;
+
     public Vector3 trumpCardPosition = new Vector3(-2.1f, 0.1005f, 0f);
     public Vector3 playerPlaySlot = new Vector3(-0.45f, 0.1006f, 0f);
     public Vector3 enemyPlaySlot = new Vector3(0.45f, 0.1006f, 0f);
